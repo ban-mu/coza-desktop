@@ -315,10 +315,13 @@ export function registerIpc(): void {
   /* ===== 供应商 ===== */
   ipcMain.handle(IPC.providersList, () => providerCatalog(getSettings()))
 
-  /* ===== 企业网关登录 ===== */
+  /* ===== 企业网关 / AI 服务登录 ===== */
   ipcMain.handle(
     IPC.gatewayLogin,
-    async (_event, payload: { baseURL: string; username: string; password: string }) => {
+    async (
+      _event,
+      payload: { providerId?: string; baseURL: string; username: string; password: string }
+    ) => {
       const origin = new URL(payload.baseURL).origin
       const res = await fetch(`${origin}/api/auth/login`, {
         method: 'POST',
@@ -329,16 +332,20 @@ export function registerIpc(): void {
       if (!res.ok) {
         let message = `登录失败：HTTP ${res.status}`
         try {
-          message = (JSON.parse(text) as { error?: { message?: string } }).error?.message || message
+          const body = JSON.parse(text) as { detail?: string; error?: { message?: string } }
+          message = body.detail || body.error?.message || message
         } catch {
           /* 保持默认文案 */
         }
         throw new Error(message)
       }
-      return JSON.parse(text) as {
+      const data = JSON.parse(text) as {
         token: string
         user: { username: string; displayName: string; role: string; tokenQuota: number; tokensUsed: number }
       }
+      // JWT 只落在主进程（safeStorage 加密），渲染层只能拿到用户信息
+      setApiKey(payload.providerId || 'gateway', data.token)
+      return { user: data.user }
     }
   )
 

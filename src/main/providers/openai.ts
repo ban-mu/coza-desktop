@@ -107,7 +107,9 @@ export function createOpenAIProvider(info: ProviderInfo): Provider {
             yield {
               type: 'usage',
               input: payload.usage.prompt_tokens,
-              output: payload.usage.completion_tokens
+              output: payload.usage.completion_tokens,
+              // FastAPI 在 usage 块里附带耗时，供前端监控面板展示
+              timeCost: payload.coast?.timeCost
             }
           }
           continue

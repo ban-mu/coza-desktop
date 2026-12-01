@@ -14,6 +14,15 @@ export const PROVIDER_PRESETS: ProviderInfo[] = [
     baseURL: ''
   },
   {
+    id: 'coast',
+    label: 'Coast AI 服务（FastAPI）',
+    protocol: 'openai',
+    // Python 侧只认网关路由后的模型名，具体厂商由服务端 .env 决定
+    models: ['coast-chat'],
+    needsKey: true,
+    baseURL: 'http://127.0.0.1:8000/v1'
+  },
+  {
     id: 'gateway',
     label: 'Coast 企业网关（统一 Token）',
     protocol: 'openai',

@@ -38,6 +38,7 @@ export function ChatView() {
   const session = useAppStore((state) => state.activeSession)
   const streaming = useAppStore((state) => state.streaming)
   const toolHint = useAppStore((state) => state.toolHint)
+  const metrics = useAppStore((state) => state.metrics)
   const running = useAppStore((state) => state.running)
   const scrollRef = useRef<HTMLDivElement>(null)
 
@@ -108,6 +109,13 @@ export function ChatView() {
             <div className={styles.toolHint}>
               <Icon name="terminal" size={13} />
               正在调用 {toolHint}
+            </div>
+          )}
+
+          {metrics && (
+            <div className={styles.metrics}>
+              Token {metrics.tokens.toLocaleString()}（输入 {metrics.inputTokens} / 输出{' '}
+              {metrics.outputTokens}） · {metrics.timeCost.toFixed(2)}s
             </div>
           )}
         </div>

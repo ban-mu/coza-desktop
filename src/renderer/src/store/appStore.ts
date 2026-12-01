@@ -15,6 +15,14 @@ interface StreamingState {
   reasoning: string
 }
 
+/** 本轮运行的 Token 消耗与耗时（后端 CallbackHandler 统计后推送） */
+interface RunMetrics {
+  tokens: number
+  inputTokens: number
+  outputTokens: number
+  timeCost: number
+}
+
 /** 超过该字符数的输入会在发送前转存为本地附件，避免超长 IPC JSON */
 const LONG_TEXT_THRESHOLD = 8000
 
@@ -30,6 +38,7 @@ interface AppState {
   runSessionId: string | null
   streaming: StreamingState | null
   toolHint: string | null
+  metrics: RunMetrics | null
   approval: ApprovalRequest | null
   notice: { type: 'error' | 'info'; text: string } | null
   settingsOpen: boolean
@@ -43,6 +52,8 @@ interface AppState {
   abort: () => Promise<void>
   patchSettings: (patch: Partial<AppSettings>) => Promise<void>
   saveApiKey: (providerId: string, apiKey: string) => Promise<void>
+  /** 仅刷新各供应商 Key 的「是否已配置」状态（网关登录后由主进程写入 Token） */
+  refreshKeys: () => Promise<void>
   pickWorkspace: () => Promise<void>
   respondApproval: (approved: boolean) => Promise<void>
   handleEvent: (event: AgentEvent) => void
@@ -62,6 +73,7 @@ const initialState = {
   runSessionId: null as string | null,
   streaming: null as StreamingState | null,
   toolHint: null as string | null,
+  metrics: null as RunMetrics | null,
   approval: null as ApprovalRequest | null,
   notice: null as AppState['notice'],
   settingsOpen: false
@@ -96,6 +108,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       activeSession: session,
       streaming: null,
       toolHint: null,
+      metrics: null,
       approval: null,
       notice: null
     })
@@ -105,7 +118,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   openSession: async (id) => {
     const session = await window.coast.sessions.get(id)
     if (!session) return
-    set({ activeSession: session, streaming: null, toolHint: null, approval: null })
+    set({
+      activeSession: session,
+      streaming: null,
+      toolHint: null,
+      metrics: null,
+      approval: null
+    })
   },
 
   removeSession: async (id) => {
@@ -185,6 +204,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ keyState })
   },
 
+  refreshKeys: async () => {
+    set({ keyState: await window.coast.secrets.state() })
+  },
+
   pickWorkspace: async () => {
     const picked = await window.coast.workspace.pick()
     if (!picked) return
@@ -213,7 +236,18 @@ export const useAppStore = create<AppState>((set, get) => ({
           running: true,
           runSessionId: event.sessionId,
           streaming: null,
-          toolHint: null
+          toolHint: null,
+          metrics: null
+        })
+        break
+      case 'run:metrics':
+        set({
+          metrics: {
+            tokens: event.tokens ?? 0,
+            inputTokens: event.inputTokens ?? 0,
+            outputTokens: event.outputTokens ?? 0,
+            timeCost: event.timeCost ?? 0
+          }
         })
         break
       case 'assistant:start':

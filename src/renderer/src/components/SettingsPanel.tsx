@@ -39,6 +39,7 @@ export function SettingsPanel() {
   const setSettingsOpen = useAppStore((state) => state.setSettingsOpen)
   const patchSettings = useAppStore((state) => state.patchSettings)
   const saveApiKey = useAppStore((state) => state.saveApiKey)
+  const refreshKeys = useAppStore((state) => state.refreshKeys)
 
   const [keys, setKeys] = useState<Record<string, string>>({})
   const [baseURLs, setBaseURLs] = useState<Record<string, string>>({})
@@ -99,18 +100,20 @@ export function SettingsPanel() {
     message.success(`${current.label} 配置已保存`)
   }
 
-  const loginGateway = async (baseURL: string): Promise<void> => {
+  const loginGateway = async (providerId: string, baseURL: string): Promise<void> => {
     setGwBusy(true)
     try {
+      // Token 由主进程保存，返回体里不含 JWT
       const result = await window.coast.gateway.login({
+        providerId,
         baseURL,
         username: gwUser.trim(),
         password: gwPass
       })
-      await saveApiKey('gateway', result.token)
+      await refreshKeys()
       setGwPass('')
       message.success(
-        `网关登录成功：${result.user.displayName || result.user.username}（额度 ${result.user.tokenQuota} token）`
+        `登录成功：${result.user.displayName || result.user.username}（额度 ${result.user.tokenQuota} token）`
       )
     } catch (error) {
       message.error(error instanceof Error ? error.message : '网关登录失败')
@@ -266,9 +269,11 @@ export function SettingsPanel() {
                           }
                         />
                       </div>
-                      {provider.id === 'gateway' && (
+                      {(provider.id === 'gateway' || provider.id === 'coast') && (
                         <div className={styles.field}>
-                          <span className={styles.label}>网关账号登录（登录后 Token 自动作为 API Key 保存）</span>
+                          <span className={styles.label}>
+                            账号登录（JWT 由主进程保存，渲染层不可见）
+                          </span>
                           <div className={styles.row}>
                             <Input
                               className={styles.grow}
@@ -282,7 +287,10 @@ export function SettingsPanel() {
                               value={gwPass}
                               onChange={(event) => setGwPass(event.target.value)}
                               onPressEnter={() =>
-                                void loginGateway(baseURLs[provider.id] ?? provider.baseURL)
+                                void loginGateway(
+                                  provider.id,
+                                  baseURLs[provider.id] ?? provider.baseURL
+                                )
                               }
                             />
                             <Button
@@ -290,7 +298,10 @@ export function SettingsPanel() {
                               size="small"
                               loading={gwBusy}
                               onClick={() =>
-                                void loginGateway(baseURLs[provider.id] ?? provider.baseURL)
+                                void loginGateway(
+                                  provider.id,
+                                  baseURLs[provider.id] ?? provider.baseURL
+                                )
                               }
                             >
                               登录

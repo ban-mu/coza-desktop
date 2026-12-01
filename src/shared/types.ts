@@ -97,6 +97,14 @@ export type AgentEvent =
   | { type: 'assistant:delta'; runId: string; messageId: string; text: string }
   | { type: 'assistant:reasoning'; runId: string; messageId: string; text: string }
   | { type: 'assistant:end'; runId: string; messageId: string; messages: ChatMessage[] }
+  | {
+      type: 'run:metrics'
+      runId: string
+      inputTokens?: number
+      outputTokens?: number
+      tokens?: number
+      timeCost?: number
+    }
   | { type: 'tool:start'; runId: string; tool: string; title: string }
   | { type: 'tool:end'; runId: string; tool: string; ok: boolean; messages: ChatMessage[] }
   | { type: 'session:title'; runId: string; sessionId: string; title: string }

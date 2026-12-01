@@ -17,7 +17,7 @@
 | 里程碑 | 文档要求 | 处理前 | 本次处理后 |
 | --- | --- | --- | --- |
 | M1 骨架 | Electron + React、文件树、`selectWorkspace` | IPC 选目录 ✅，**无文件树** | ✅ 侧栏新增惰性加载文件树 |
-| M1 技术栈 | Ant Design 5 + React Router | Ant Design 6（设置面板）+ 自绘 Less（对话区） | ✅ 已接入 AntD 6，Router 未引入 |
+| M1 技术栈 | antd 6 + React 19 + React Router | antd 6（设置面板）+ 自绘 Less（对话区） | ✅ 已接入 antd 6 / React 19，Router 未引入 |
 | M2 上下文 | 前端只传 `conversationId` + 最新输入，主进程拼装 | ✅ 已符合 | ✅ 保持（主进程按 sessionId 读会话重建历史） |
 | M2 长文本 | 超长文本转存本地文件，IPC 只传 `filePath` | ❌ | ✅ >8000 字符自动转存 `userData/data/tmp/attachments`，主进程读取并注入本轮上下文，会话 JSON 只存摘要 |
 | M2 流式 | SSE 流式输出 | ✅ | ✅ 保持 |
@@ -179,7 +179,7 @@ RAG 的向量化固定走 **千问**（DeepSeek 没有公开 Embedding 接口）
 
 ## 八、已知限制与剩余里程碑
 
-1. **UI 技术栈**：已接入 Ant Design 6（`ConfigProvider` 品牌色主题 + `zh_CN`，设置面板组件化），对话区保留自绘 Less，仍未引入 React Router。
+1. **UI 技术栈**：已接入 antd 6（`ConfigProvider` 品牌色主题 + `zh_CN`，设置面板组件化）与 React 19，对话区保留自绘 Less，仍未引入 React Router。
 2. **存储未用 SQLite / 向量库**：会话、记忆、向量均 JSON 落盘，规模上限见 RAG 说明；未引入 better-sqlite3 / Chroma / LanceDB。
 3. **RAG 只支持纯文本**：PDF/Word 解析、父子分块、重排（Rerank）、混合检索（BM25）未做。
 4. **Skill 体系缺失**：尚无 `skills/SKILL.md` 解析与 Tool↔Skill 映射。
@@ -201,3 +201,25 @@ npm run typecheck    # 双 tsconfig 类型检查
 npm run build        # 构建三段产物到 out/
 npm run dist         # 构建 + 打包 Windows 安装包到 release/
 ```
+
+---
+
+## 十、Python AI 服务（coza-server）
+
+桌面端新增了供应商 **「Coast AI 服务（FastAPI）」**，默认指向 `http://127.0.0.1:8000/v1`：
+
+- Renderer 仍只发 IPC；Main 进程携带 JWT 请求 FastAPI 的 `/v1/chat/completions`，解析 SSE 后经 `chat:event` 推给前端；
+- 登录接口 `/api/auth/login` 返回的 JWT 由主进程写入 safeStorage，渲染层拿不到明文；
+- 后端未配置 `LLM_API_KEY` 时使用离线 Mock 流，整条 SSE 链路可直接跑通。
+
+启动方式：
+
+```powershell
+cd h:\ai\agent\coza-server
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+Copy-Item .env.example .env
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
+```
+
+随后在桌面端「设置 → 供应商与密钥 → Coast AI 服务（FastAPI）」用 `test / 123456` 登录，即可在输入框选择该供应商与 `coast-chat` 模型。

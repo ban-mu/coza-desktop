@@ -80,14 +80,18 @@ export interface CoastApi {
     list(): Promise<ProviderInfo[]>
   }
 
-  /** 企业网关：账号密码登录换取 Token（Token 随后作为该供应商的 API Key 保存） */
+  /**
+   * 企业网关 / AI 服务登录。
+   * Token 由主进程直接写入 safeStorage，渲染层只拿到用户信息（文档一 M3：Token 隔离）。
+   */
   gateway: {
     login(payload: {
+      /** 登录成功后 Token 归属的供应商，如 coast / gateway */
+      providerId: string
       baseURL: string
       username: string
       password: string
     }): Promise<{
-      token: string
       user: {
         username: string
         displayName: string

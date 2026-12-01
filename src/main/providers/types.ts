@@ -33,7 +33,7 @@ export type StreamEvent =
   | { type: 'text'; text: string }
   | { type: 'reasoning'; text: string }
   | { type: 'tool_call'; call: ToolCallRequest }
-  | { type: 'usage'; input?: number; output?: number }
+  | { type: 'usage'; input?: number; output?: number; timeCost?: number }
 
 export interface Provider {
   info: ProviderInfo

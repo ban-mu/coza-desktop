@@ -125,6 +125,10 @@ export async function runAgentTurn(
 
   let lastToolSignature = ''
   let planApproved = !params.settings.planMode
+  // Token 消耗按整轮累计（多步工具调用会多次请求模型）
+  let usageInput = 0
+  let usageOutput = 0
+  let usageTimeCost = 0
 
   for (let step = 0; step < params.settings.maxSteps; step += 1) {
     if (params.abort.signal.aborted) break
@@ -135,6 +139,7 @@ export async function runAgentTurn(
     let text = ''
     let reasoning = ''
     const toolCalls: ToolCallRequest[] = []
+    const stepStartedAt = Date.now()
 
     try {
       for await (const event of params.provider.stream({
@@ -156,6 +161,11 @@ export async function runAgentTurn(
           emit({ type: 'assistant:reasoning', runId, messageId, text: event.text })
         } else if (event.type === 'tool_call') {
           toolCalls.push(event.call)
+        } else if (event.type === 'usage') {
+          // 每一步都是一次独立的模型请求，token 按轮累计更接近真实计费
+          if (typeof event.input === 'number') usageInput += event.input
+          if (typeof event.output === 'number') usageOutput += event.output
+          if (typeof event.timeCost === 'number') usageTimeCost += event.timeCost
         }
       }
     } catch (error) {
@@ -176,6 +186,18 @@ export async function runAgentTurn(
       if (!aborted) emit({ type: 'run:error', runId, message })
       emit({ type: 'run:done', runId, messages: session.messages })
       return
+    }
+
+    if (usageInput || usageOutput) {
+      const timeCost = usageTimeCost || (Date.now() - stepStartedAt) / 1000
+      emit({
+        type: 'run:metrics',
+        runId,
+        inputTokens: usageInput,
+        outputTokens: usageOutput,
+        tokens: usageInput + usageOutput,
+        timeCost: Math.round(timeCost * 100) / 100
+      })
     }
 
     if (params.abort.signal.aborted) {
