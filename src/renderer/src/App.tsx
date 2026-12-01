@@ -1,0 +1,97 @@
+import { useEffect, useState } from 'react'
+import { ChatView } from './components/ChatView'
+import { Home } from './components/Home'
+import { Icon } from './components/Icon'
+import { Sidebar } from './components/Sidebar'
+import { TitleBar } from './components/TitleBar'
+import { SettingsPanel } from './components/SettingsPanel'
+import { ApprovalDialog } from './components/ApprovalDialog'
+import { useAppStore } from './store/appStore'
+import styles from './App.module.less'
+
+export default function App() {
+  const [mode, setMode] = useState<'general' | 'dev'>('general')
+
+  const ready = useAppStore((state) => state.ready)
+  const bootstrap = useAppStore((state) => state.bootstrap)
+  const handleEvent = useAppStore((state) => state.handleEvent)
+  const activeSession = useAppStore((state) => state.activeSession)
+  const running = useAppStore((state) => state.running)
+  const approval = useAppStore((state) => state.approval)
+  const settingsOpen = useAppStore((state) => state.settingsOpen)
+  const notice = useAppStore((state) => state.notice)
+  const clearNotice = useAppStore((state) => state.clearNotice)
+  const pickWorkspace = useAppStore((state) => state.pickWorkspace)
+
+  useEffect(() => {
+    const offChat = window.coast.chat.onEvent(handleEvent)
+    const offApproval = window.coast.approval.onRequest((request) => {
+      useAppStore.setState({ approval: request })
+    })
+    void bootstrap()
+    return () => {
+      offChat()
+      offApproval()
+    }
+  }, [bootstrap, handleEvent])
+
+  const workspaceRoot = activeSession?.workspaceRoot ?? null
+  const workspaceName = workspaceRoot
+    ? workspaceRoot.split(/[\\/]/).filter(Boolean).pop()
+    : null
+  const hasThread = (activeSession?.messages.length ?? 0) > 0 || running
+
+  return (
+    <div className={styles.shell}>
+      <TitleBar />
+      <div className={styles.body}>
+        <Sidebar />
+        <main className={styles.main}>
+          <div className={styles.topbar}>
+            <div className={styles.segment}>
+              <button
+                className={`${styles.segmentBtn} ${mode === 'general' ? styles.active : ''}`}
+                onClick={() => setMode('general')}
+              >
+                通用助手
+              </button>
+              <button
+                className={`${styles.segmentBtn} ${mode === 'dev' ? styles.active : ''}`}
+                onClick={() => setMode('dev')}
+              >
+                研发协作
+              </button>
+            </div>
+
+            <div className={styles.topRight}>
+              <button className={styles.workspaceChip} onClick={() => void pickWorkspace()}>
+                <Icon name="folder" size={13} />
+                <span className={styles.chipText}>{workspaceName ?? '选择主工作区'}</span>
+              </button>
+            </div>
+          </div>
+
+          {!ready ? (
+            <div className={styles.loading}>正在加载…</div>
+          ) : hasThread ? (
+            <ChatView />
+          ) : (
+            <Home />
+          )}
+        </main>
+      </div>
+
+      {settingsOpen && <SettingsPanel />}
+      {approval && <ApprovalDialog request={approval} />}
+
+      {notice && (
+        <div className={`${styles.toast} ${notice.type === 'error' ? styles.error : ''}`}>
+          <span>{notice.text}</span>
+          <button className={styles.toastClose} onClick={clearNotice} title="关闭">
+            <Icon name="close" size={13} />
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}

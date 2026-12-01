@@ -1,0 +1,249 @@
+.chat {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 22px 32px 8px;
+}
+
+.thread {
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-bottom: 12px;
+}
+
+.userRow {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.userBubble {
+  max-width: 76%;
+  padding: 10px 14px;
+  border-radius: @radius-md;
+  background: @bg-muted;
+  border: 1px solid @border;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+
+.assistantRow {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.roleLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: @text-tertiary;
+}
+
+.modelTag {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: @bg-muted;
+}
+
+.content {
+  font-size: 14px;
+  line-height: 1.72;
+  color: @text-primary;
+  word-break: break-word;
+  user-select: text;
+}
+
+.paragraph {
+  margin: 0 0 10px;
+  white-space: pre-wrap;
+
+  &:last-child {
+    margin-bottom: 0;
+  }
+}
+
+.codeBlock {
+  margin: 10px 0;
+  border: 1px solid @border;
+  border-radius: @radius-sm;
+  background: @bg-muted;
+  overflow: hidden;
+}
+
+.codeHead {
+  display: flex;
+  justify-content: space-between;
+  padding: 5px 10px;
+  font-size: 11px;
+  color: @text-tertiary;
+  border-bottom: 1px solid @border;
+  font-family: @font-mono;
+}
+
+.code {
+  margin: 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  font-family: @font-mono;
+  font-size: 12.5px;
+  line-height: 1.6;
+  white-space: pre;
+  user-select: text;
+}
+
+.inlineCode {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: @bg-muted;
+  font-family: @font-mono;
+  font-size: 12.5px;
+}
+
+.strong {
+  font-weight: 600;
+}
+
+.reasoning {
+  border: 1px dashed @border-strong;
+  border-radius: @radius-sm;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  color: @text-secondary;
+  background: @bg-muted;
+
+  summary {
+    cursor: pointer;
+    color: @text-tertiary;
+    list-style: none;
+  }
+
+  p {
+    margin: 8px 0 0;
+    white-space: pre-wrap;
+    line-height: 1.6;
+  }
+}
+
+.toolCard {
+  border: 1px solid @border;
+  border-radius: @radius-sm;
+  padding: 8px 10px;
+  background: @bg-surface;
+  font-size: 12.5px;
+}
+
+.toolHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: @text-secondary;
+}
+
+.toolName {
+  font-family: @font-mono;
+  font-size: 12px;
+  color: @text-primary;
+}
+
+.toolBadge {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: @bg-muted;
+  color: @text-tertiary;
+
+  &.ok {
+    background: rgba(63, 125, 79, 0.12);
+    color: @success;
+  }
+
+  &.fail {
+    background: rgba(180, 68, 47, 0.12);
+    color: @danger;
+  }
+}
+
+.toolArgs {
+  margin: 6px 0 0;
+  font-family: @font-mono;
+  font-size: 11.5px;
+  color: @text-tertiary;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 120px;
+  overflow: auto;
+  user-select: text;
+}
+
+.toolResult {
+  margin: 8px 0 0;
+  padding: 8px;
+  border-radius: @radius-xs;
+  background: @bg-muted;
+  font-family: @font-mono;
+  font-size: 11.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 260px;
+  overflow: auto;
+  user-select: text;
+}
+
+.errorText {
+  color: @danger;
+}
+
+.cursor {
+  display: inline-block;
+  width: 7px;
+  height: 14px;
+  margin-left: 2px;
+  vertical-align: -2px;
+  background: @brand;
+  opacity: 0.7;
+  animation: blink 1s steps(2, start) infinite;
+}
+
+@keyframes blink {
+  to {
+    visibility: hidden;
+  }
+}
+
+.toolHint {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: @bg-muted;
+  border: 1px solid @border;
+  font-size: 12px;
+  color: @text-secondary;
+  align-self: flex-start;
+}
+
+.dock {
+  padding: 8px 32px 18px;
+}
+
+.dockInner {
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+}
