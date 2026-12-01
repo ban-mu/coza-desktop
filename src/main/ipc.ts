@@ -47,6 +47,7 @@ import { providerCatalog, createProvider, findProviderInfo, routeModel } from '.
 import { ApprovalBroker } from './agent/approval'
 import { BUILTIN_TOOLS, IGNORED_DIRS, type AgentTool } from './agent/tools'
 import { runAgentTurn } from './agent/loop'
+import { dropSummary } from './agent/context'
 import { runClaudeCliTurn } from './agent/claudeCli'
 import { mcpManager } from './mcp/manager'
 import { clearDocs, listDocs, removeDoc } from './rag/store'
@@ -314,6 +315,33 @@ export function registerIpc(): void {
   /* ===== 供应商 ===== */
   ipcMain.handle(IPC.providersList, () => providerCatalog(getSettings()))
 
+  /* ===== 企业网关登录 ===== */
+  ipcMain.handle(
+    IPC.gatewayLogin,
+    async (_event, payload: { baseURL: string; username: string; password: string }) => {
+      const origin = new URL(payload.baseURL).origin
+      const res = await fetch(`${origin}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ username: payload.username, password: payload.password })
+      })
+      const text = await res.text()
+      if (!res.ok) {
+        let message = `登录失败：HTTP ${res.status}`
+        try {
+          message = (JSON.parse(text) as { error?: { message?: string } }).error?.message || message
+        } catch {
+          /* 保持默认文案 */
+        }
+        throw new Error(message)
+      }
+      return JSON.parse(text) as {
+        token: string
+        user: { username: string; displayName: string; role: string; tokenQuota: number; tokensUsed: number }
+      }
+    }
+  )
+
   /* ===== 工作区 ===== */
   ipcMain.handle(IPC.workspacePick, async (event) => {
     const win = BrowserWindow.fromWebContents(event.sender)
@@ -370,6 +398,7 @@ export function registerIpc(): void {
       activeRun = null
     }
     deleteSession(id)
+    dropSummary(id)
     return listSessions()
   })
   ipcMain.handle(IPC.sessionRename, (_event, id: string, title: string) => renameSession(id, title))

@@ -60,6 +60,11 @@ const api: CoastApi = {
     list: () => ipcRenderer.invoke(IPC.providersList)
   },
 
+  /* ===== 企业网关 ===== */
+  gateway: {
+    login: (payload) => ipcRenderer.invoke(IPC.gatewayLogin, payload)
+  },
+
   /* ===== 工作区 ===== */
   workspace: {
     pick: () => ipcRenderer.invoke(IPC.workspacePick),

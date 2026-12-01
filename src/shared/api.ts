@@ -80,6 +80,24 @@ export interface CoastApi {
     list(): Promise<ProviderInfo[]>
   }
 
+  /** 企业网关：账号密码登录换取 Token（Token 随后作为该供应商的 API Key 保存） */
+  gateway: {
+    login(payload: {
+      baseURL: string
+      username: string
+      password: string
+    }): Promise<{
+      token: string
+      user: {
+        username: string
+        displayName: string
+        role: string
+        tokenQuota: number
+        tokensUsed: number
+      }
+    }>
+  }
+
   /** 工作区（主进程弹系统目录选择框，渲染进程无法直接访问文件系统） */
   workspace: {
     pick(): Promise<{ root: string; name: string } | null> // null 表示用户取消

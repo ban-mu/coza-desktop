@@ -7,6 +7,7 @@ import type {
   ToolCallRequest
 } from '@shared/types'
 import type { AgentTurn, Provider, ProviderTool } from '../providers/types'
+import { prepareContext } from './context'
 import { PLAN_APPROVED, type AgentTool, type ToolContext } from './tools'
 
 export interface RunParams {
@@ -36,7 +37,7 @@ export interface RunParams {
 
 const MAX_TOKENS = 4096
 
-function buildSystemPrompt(params: RunParams): string {
+function buildSystemPrompt(params: RunParams, historySummary = ''): string {
   const root = params.session.workspaceRoot ?? '(未选择)'
   const toolNames = params.tools.map((tool) => tool.spec.name).join(', ')
   const lines = [
@@ -63,6 +64,13 @@ function buildSystemPrompt(params: RunParams): string {
   if (params.memory.trim()) {
     lines.push('', '【长期记忆：用户偏好与项目背景】', params.memory.trim().slice(0, 4000))
   }
+  if (historySummary.trim()) {
+    lines.push(
+      '',
+      '【更早对话的压缩摘要（由历史对话自动生成，如需细节可用工具重新确认）】',
+      historySummary.trim()
+    )
+  }
   if (params.ragContext.trim()) {
     lines.push(
       '',
@@ -71,38 +79,6 @@ function buildSystemPrompt(params: RunParams): string {
     )
   }
   return lines.join('\n')
-}
-
-function buildHistory(messages: ChatMessage[]): AgentTurn[] {
-  const turns: AgentTurn[] = []
-  for (const message of messages) {
-    if (message.role === 'user') {
-      turns.push({ role: 'user', content: message.content })
-      continue
-    }
-    const calls = message.toolCalls ?? []
-    // 只回放拿到结果的工具调用：中断/防死循环导致未执行的调用若带 tool_use 却没有 tool_result，
-    // 下一轮请求会被 OpenAI / Anthropic 判为非法消息序列
-    const completed = calls.filter((call) => call.result !== undefined)
-    if (!completed.length) {
-      turns.push({ role: 'assistant', content: message.content, toolCalls: [] })
-      continue
-    }
-    turns.push({
-      role: 'assistant',
-      content: message.content,
-      toolCalls: completed.map((call) => ({
-        id: call.id,
-        name: call.name,
-        arguments: call.arguments
-      }))
-    })
-    turns.push({
-      role: 'tool',
-      results: completed.map((call) => ({ id: call.id, name: call.name, content: call.result ?? '' }))
-    })
-  }
-  return turns
 }
 
 function titleFrom(text: string): string {
@@ -137,7 +113,7 @@ export async function runAgentTurn(
   }
   save()
 
-  const turns = buildHistory(session.messages)
+  const { turns, summary } = await prepareContext(session.messages, session.id)
   // 附件正文只进入本轮 LLM 上下文，不写入会话 JSON，避免超长序列化
   if (attachment) {
     const last = turns[turns.length - 1]
@@ -145,7 +121,7 @@ export async function runAgentTurn(
       last.content = `${last.content}\n\n[附件内容]\n${attachment.content}`
     }
   }
-  const system = buildSystemPrompt(params)
+  const system = buildSystemPrompt(params, summary)
 
   let lastToolSignature = ''
   let planApproved = !params.settings.planMode

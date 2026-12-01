@@ -27,10 +27,10 @@ export async function importDocuments(paths: string[]): Promise<RagDocMeta[]> {
     }
     if (!raw.trim()) continue
     const text = raw.slice(0, MAX_TEXT_CHARS)
-    const chunks = chunkText(text)
+    const chunks = await chunkText(text)
     if (!chunks.length) continue
     const vectors = await embedTexts(chunks, settings.embeddingModel)
-    added.push(addDocument({ name: basename(file), source: file, text, vectors }))
+    added.push(await addDocument({ name: basename(file), source: file, text, vectors }))
   }
   if (!added.length) throw new Error('没有可导入的文本内容（仅支持 ≤1MB 的纯文本文档）')
   return added

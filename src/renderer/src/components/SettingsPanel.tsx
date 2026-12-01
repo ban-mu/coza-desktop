@@ -52,6 +52,9 @@ export function SettingsPanel() {
   const [ragDocs, setRagDocs] = useState<RagDocMeta[]>([])
   const [ragBusy, setRagBusy] = useState(false)
   const [ragMessage, setRagMessage] = useState('')
+  const [gwUser, setGwUser] = useState('test')
+  const [gwPass, setGwPass] = useState('')
+  const [gwBusy, setGwBusy] = useState(false)
 
   useEffect(() => {
     void window.coast.mcp.status().then(setMcpStatus)
@@ -94,6 +97,26 @@ export function SettingsPanel() {
       setKeys((prev) => ({ ...prev, [providerId]: '' }))
     }
     message.success(`${current.label} 配置已保存`)
+  }
+
+  const loginGateway = async (baseURL: string): Promise<void> => {
+    setGwBusy(true)
+    try {
+      const result = await window.coast.gateway.login({
+        baseURL,
+        username: gwUser.trim(),
+        password: gwPass
+      })
+      await saveApiKey('gateway', result.token)
+      setGwPass('')
+      message.success(
+        `网关登录成功：${result.user.displayName || result.user.username}（额度 ${result.user.tokenQuota} token）`
+      )
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '网关登录失败')
+    } finally {
+      setGwBusy(false)
+    }
   }
 
   const saveMemoryText = async (): Promise<void> => {
@@ -243,6 +266,38 @@ export function SettingsPanel() {
                           }
                         />
                       </div>
+                      {provider.id === 'gateway' && (
+                        <div className={styles.field}>
+                          <span className={styles.label}>网关账号登录（登录后 Token 自动作为 API Key 保存）</span>
+                          <div className={styles.row}>
+                            <Input
+                              className={styles.grow}
+                              placeholder="用户名"
+                              value={gwUser}
+                              onChange={(event) => setGwUser(event.target.value)}
+                            />
+                            <Input.Password
+                              className={styles.grow}
+                              placeholder="密码"
+                              value={gwPass}
+                              onChange={(event) => setGwPass(event.target.value)}
+                              onPressEnter={() =>
+                                void loginGateway(baseURLs[provider.id] ?? provider.baseURL)
+                              }
+                            />
+                            <Button
+                              type="primary"
+                              size="small"
+                              loading={gwBusy}
+                              onClick={() =>
+                                void loginGateway(baseURLs[provider.id] ?? provider.baseURL)
+                              }
+                            >
+                              登录
+                            </Button>
+                          </div>
+                        </div>
+                      )}
                       <div className={styles.field}>
                         <span className={styles.label}>API Key（仅保存在本机 safeStorage）</span>
                         <div className={styles.row}>

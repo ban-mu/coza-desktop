@@ -33,6 +33,7 @@ export const IPC = {
 
   /* ===== 模型供应商 ===== */
   providersList: 'providers:list',          // 列出可用供应商及其模型
+  gatewayLogin: 'gateway:login',            // 企业网关账号密码登录，换回 Token
 
   /* ===== 工作区 ===== */
   workspacePick: 'workspace:pick',          // 弹出系统目录选择框

@@ -13,6 +13,7 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { RecursiveCharacterTextSplitter } from '@langchain/textsplitters'
 import type { RagDocMeta } from '@shared/types'
 import { dataDir } from '../store'
 
@@ -85,29 +86,31 @@ export function listDocs(): RagDocMeta[] {
 }
 
 /** 固定长度 + 重叠滑窗切分，先压缩连续空白以降低无效块 */
-export function chunkText(text: string): string[] {
+export async function chunkText(text: string): Promise<string[]> {
   const normalized = text.replace(/\r\n/g, '\n').replace(/[ \t]+\n/g, '\n').trim()
   if (!normalized) return []
-  const chunks: string[] = []
-  const step = CHUNK_SIZE - CHUNK_OVERLAP
-  for (let start = 0; start < normalized.length; start += step) {
-    const piece = normalized.slice(start, start + CHUNK_SIZE).trim()
-    if (piece.length >= 20) chunks.push(piece)
-    if (start + CHUNK_SIZE >= normalized.length) break
-    if (chunks.length >= MAX_CHUNKS_PER_DOC) break
-  }
-  return chunks
+  const splitter = new RecursiveCharacterTextSplitter({
+    chunkSize: CHUNK_SIZE,
+    chunkOverlap: CHUNK_OVERLAP,
+    // 优先按段落 / 换行 / 中英文句末标点切，再退化为按字符
+    separators: ['\n\n', '\n', '。', '；', '！', '？', '. ', '; ', '，', ' ', '']
+  })
+  const pieces = await splitter.splitText(normalized)
+  return pieces
+    .map((piece) => piece.trim())
+    .filter((piece) => piece.length >= 20)
+    .slice(0, MAX_CHUNKS_PER_DOC)
 }
 
-export function addDocument(input: {
+export async function addDocument(input: {
   name: string
   source: string
   text: string
   vectors: number[][]
-}): RagDocMeta {
+}): Promise<RagDocMeta> {
   const index = readIndex()
   const chunks: RagChunk[] = []
-  const texts = chunkText(input.text)
+  const texts = await chunkText(input.text)
   const count = Math.min(texts.length, input.vectors.length)
   for (let i = 0; i < count; i += 1) {
     chunks.push({ text: texts[i], vector: input.vectors[i] })

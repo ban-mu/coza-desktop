@@ -14,6 +14,15 @@ export const PROVIDER_PRESETS: ProviderInfo[] = [
     baseURL: ''
   },
   {
+    id: 'gateway',
+    label: 'Coast 企业网关（统一 Token）',
+    protocol: 'openai',
+    // 客户端只认模型名，厂商密钥与路由都在网关服务端
+    models: ['qwen-flash', 'deepseek-flash', 'deepseek-reasoner', 'qwen-plus'],
+    needsKey: true,
+    baseURL: 'http://127.0.0.1:8787/v1'
+  },
+  {
     id: 'qwen',
     label: '千问 Qwen（DashScope）',
     protocol: 'openai',
