@@ -3,7 +3,7 @@ import type { RecentWorkspaceInfo } from '@shared/api'
 import type {
   AgentEvent,
   AppSettings,
-  ApprovalRequest,
+  AuthSession,
   ProviderInfo,
   Session,
   SessionMeta
@@ -27,10 +27,13 @@ interface RunMetrics {
 const LONG_TEXT_THRESHOLD = 8000
 
 interface AppState {
+  authStatus: 'checking' | 'unauthenticated' | 'authenticated'
+  authSession: AuthSession | null
+  loginBusy: boolean
+  loginError: string | null
   ready: boolean
   settings: AppSettings | null
   providers: ProviderInfo[]
-  keyState: Record<string, boolean>
   sessions: SessionMeta[]
   activeSession: Session | null
   recent: RecentWorkspaceInfo[]
@@ -39,11 +42,14 @@ interface AppState {
   streaming: StreamingState | null
   toolHint: string | null
   metrics: RunMetrics | null
-  approval: ApprovalRequest | null
   notice: { type: 'error' | 'info'; text: string } | null
   settingsOpen: boolean
 
   bootstrap: () => Promise<void>
+  login: (credentials: { username: string; password: string }) => Promise<void>
+  logout: () => Promise<void>
+  handleUnauthorized: (payload: { reason?: string; message?: string }) => void
+  loadAuthenticatedData: () => Promise<void>
   refreshSessions: () => Promise<void>
   newSession: () => Promise<void>
   openSession: (id: string) => Promise<void>
@@ -51,21 +57,20 @@ interface AppState {
   send: (text: string) => Promise<void>
   abort: () => Promise<void>
   patchSettings: (patch: Partial<AppSettings>) => Promise<void>
-  saveApiKey: (providerId: string, apiKey: string) => Promise<void>
-  /** 仅刷新各供应商 Key 的「是否已配置」状态（网关登录后由主进程写入 Token） */
-  refreshKeys: () => Promise<void>
   pickWorkspace: () => Promise<void>
-  respondApproval: (approved: boolean) => Promise<void>
   handleEvent: (event: AgentEvent) => void
   setSettingsOpen: (open: boolean) => void
   clearNotice: () => void
 }
 
 const initialState = {
+  authStatus: 'checking' as AppState['authStatus'],
+  authSession: null as AuthSession | null,
+  loginBusy: false,
+  loginError: null as string | null,
   ready: false,
   settings: null,
   providers: [] as ProviderInfo[],
-  keyState: {} as Record<string, boolean>,
   sessions: [] as SessionMeta[],
   activeSession: null as Session | null,
   recent: [] as RecentWorkspaceInfo[],
@@ -74,32 +79,80 @@ const initialState = {
   streaming: null as StreamingState | null,
   toolHint: null as string | null,
   metrics: null as RunMetrics | null,
-  approval: null as ApprovalRequest | null,
   notice: null as AppState['notice'],
   settingsOpen: false
 }
+
+const loggedOutState = (loginError: string | null = null): Partial<AppState> => ({
+  ...initialState,
+  authStatus: 'unauthenticated',
+  loginError
+})
+
+const errorMessage = (error: unknown, fallback: string): string =>
+  error instanceof Error && error.message ? error.message : fallback
 
 export const useAppStore = create<AppState>((set, get) => ({
   ...initialState,
 
   bootstrap: async () => {
-    const [settings, providers, keyState, sessions, recent] = await Promise.all([
+    set({ authStatus: 'checking', loginError: null, ready: false })
+    try {
+      const authSession = await window.coast.auth.session()
+      if (!authSession) {
+        set(loggedOutState())
+        return
+      }
+      set({ authStatus: 'authenticated', authSession })
+      await get().loadAuthenticatedData()
+    } catch (error) {
+      set(loggedOutState(errorMessage(error, '无法连接 Coast 企业网关，请检查网络后重试')))
+    }
+  },
+
+  login: async (credentials) => {
+    if (get().loginBusy) return
+    set({ loginBusy: true, loginError: null })
+    try {
+      const authSession = await window.coast.auth.login(credentials)
+      set({ authStatus: 'authenticated', authSession, loginError: null })
+      await get().loadAuthenticatedData()
+      set({ loginBusy: false })
+    } catch (error) {
+      set(loggedOutState(errorMessage(error, '登录失败，请检查账号、密码和网络连接')))
+    }
+  },
+
+  logout: async () => {
+    let loginError: string | null = null
+    try {
+      await window.coast.auth.logout()
+    } catch (error) {
+      loginError = errorMessage(error, '退出登录时网络异常，本地会话已清除')
+    }
+    set(loggedOutState(loginError))
+  },
+
+  handleUnauthorized: (payload) => {
+    set(loggedOutState(payload.message ?? '登录会话已失效，请重新登录'))
+  },
+
+  loadAuthenticatedData: async () => {
+    set({ ready: false })
+    const [settings, providers, sessions, recent] = await Promise.all([
       window.coast.settings.get(),
       window.coast.providers.list(),
-      window.coast.secrets.state(),
       window.coast.sessions.list(),
       window.coast.workspace.recent()
     ])
-    set({ ready: true, settings, providers, keyState, sessions, recent })
+    if (get().authStatus !== 'authenticated') return
+    set({ ready: true, settings, providers, sessions, recent })
     if (sessions.length) await get().openSession(sessions[0].id)
   },
 
   refreshSessions: async () => {
-    const [sessions, keyState] = await Promise.all([
-      window.coast.sessions.list(),
-      window.coast.secrets.state()
-    ])
-    set({ sessions, keyState })
+    const sessions = await window.coast.sessions.list()
+    set({ sessions })
   },
 
   newSession: async () => {
@@ -109,7 +162,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       streaming: null,
       toolHint: null,
       metrics: null,
-      approval: null,
       notice: null
     })
     await get().refreshSessions()
@@ -122,8 +174,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       activeSession: session,
       streaming: null,
       toolHint: null,
-      metrics: null,
-      approval: null
+      metrics: null
     })
   },
 
@@ -198,16 +249,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
-  saveApiKey: async (providerId, apiKey) => {
-    await window.coast.secrets.set(providerId, apiKey)
-    const keyState = await window.coast.secrets.state()
-    set({ keyState })
-  },
-
-  refreshKeys: async () => {
-    set({ keyState: await window.coast.secrets.state() })
-  },
-
   pickWorkspace: async () => {
     const picked = await window.coast.workspace.pick()
     if (!picked) return
@@ -221,15 +262,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     })
   },
 
-  respondApproval: async (approved) => {
-    const approval = get().approval
-    if (!approval) return
-    set({ approval: null })
-    await window.coast.approval.respond(approval.id, approved)
-  },
-
   handleEvent: (event) => {
     const state = get()
+    if (state.authStatus !== 'authenticated') return
     switch (event.type) {
       case 'run:start':
         set({

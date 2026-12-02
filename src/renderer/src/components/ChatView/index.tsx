@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'react'
 import type { ChatMessage } from '@shared/types'
-import { Composer } from './Composer'
-import { Icon } from './Icon'
-import { RichText } from './RichText'
-import { useAppStore } from '../store/appStore'
-import styles from './ChatView.module.less'
+import { Composer } from '../Composer'
+import { Icon } from '../Icon'
+import { RichText } from '../RichText'
+import { useAppStore } from '../../store/appStore'
+import styles from './index.module.less'
 
 function ToolCalls({ message }: { message: ChatMessage }) {
   if (!message.toolCalls?.length) return null

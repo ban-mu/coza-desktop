@@ -5,15 +5,14 @@
  *   1. 会话历史无限增长 → 超过阈值后把较早对话交给 LLM 压缩成摘要；
  *   2. 压缩后仍保留最近若干轮原文，兼顾"摘要 + 滑动窗口"。
  *
- * 摘要本身用 LangChain 的 ChatOpenAI 调用（优先走企业网关，其次千问 / DeepSeek）。
+ * 摘要固定通过企业网关调用 qwen-flash，由网关映射厂商凭据；
+ * 客户端只使用主进程安全存储中的 JWT，且不会用 agent-chat 触发额外 Agent 循环。
  * 摘要在内存中按会话缓存，增量压缩，避免每轮重复总结。
  */
 import { ChatOpenAI } from '@langchain/openai'
 import type { ChatMessage } from '@shared/types'
 import type { AgentTurn } from '../providers/types'
-import { providerCatalog } from '../providers'
-import { getApiKey, hasApiKey } from '../secrets'
-import { getSettings } from '../store'
+import { getGatewayToken } from '../secrets'
 
 /** 历史超过这个字符数才触发压缩 */
 const SUMMARY_TRIGGER_CHARS = 12_000
@@ -72,18 +71,15 @@ function turnsToText(turns: AgentTurn[]): string {
     .join('\n')
 }
 
-/** 选一个便宜的已配置模型做摘要 */
+/** 摘要只走网关的低成本公开模型，未登录时退化为滑动窗口 */
 function pickSummaryModel(): { baseURL: string; apiKey: string; model: string } | null {
-  const settings = getSettings()
-  const catalog = providerCatalog(settings)
-  for (const id of ['gateway', 'qwen', 'deepseek']) {
-    const info = catalog.find((item) => item.id === id)
-    if (!info || !hasApiKey(id)) continue
-    const apiKey = getApiKey(id)
-    if (!apiKey) continue
-    return { baseURL: info.baseURL, apiKey, model: info.models[0] }
+  const apiKey = getGatewayToken()
+  if (!apiKey) return null
+  return {
+    baseURL: 'http://127.0.0.1:8787/v1',
+    apiKey,
+    model: 'qwen-flash'
   }
-  return null
 }
 
 async function summarize(text: string): Promise<string | null> {

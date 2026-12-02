@@ -1,10 +1,11 @@
-import { Icon } from './Icon'
-import { FileTree } from './FileTree'
-import { useAppStore } from '../store/appStore'
-import styles from './Sidebar.module.less'
+import { Icon } from '../Icon'
+import { FileTree } from '../FileTree'
+import { useAppStore } from '../../store/appStore'
+import styles from './index.module.less'
 
 export function Sidebar() {
   const sessions = useAppStore((state) => state.sessions)
+  const authSession = useAppStore((state) => state.authSession)
   const activeSession = useAppStore((state) => state.activeSession)
   const recent = useAppStore((state) => state.recent)
   const newSession = useAppStore((state) => state.newSession)
@@ -12,6 +13,9 @@ export function Sidebar() {
   const removeSession = useAppStore((state) => state.removeSession)
   const pickWorkspace = useAppStore((state) => state.pickWorkspace)
   const setSettingsOpen = useAppStore((state) => state.setSettingsOpen)
+  const logout = useAppStore((state) => state.logout)
+  const user = authSession?.user
+  const displayName = user?.displayName || user?.username || 'Coast 用户'
 
   return (
     <aside className={styles.sidebar}>
@@ -90,15 +94,22 @@ export function Sidebar() {
       </div>
 
       <div className={styles.footer}>
-        <div className={styles.user}>
-          <span className={styles.avatar}>C</span>
-          <span className={styles.userName}>本地用户</span>
+        <div className={styles.user} title={user ? `${user.username} · ${user.role}` : undefined}>
+          <span className={styles.avatar}>{displayName.slice(0, 1).toUpperCase()}</span>
+          <span className={styles.userName}>{displayName}</span>
         </div>
         <button className={styles.footerBtn} title="设置" onClick={() => setSettingsOpen(true)}>
           <Icon name="settings" size={15} />
         </button>
         <button className={styles.footerBtn} title="通知（MVP 未启用）" disabled>
           <Icon name="bell" size={15} />
+        </button>
+        <button
+          className={`${styles.footerBtn} ${styles.logoutBtn}`}
+          title="退出登录"
+          onClick={() => void logout()}
+        >
+          退出
         </button>
       </div>
     </aside>

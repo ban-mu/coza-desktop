@@ -13,7 +13,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC } from '@shared/ipc'
 import type { CoastApi } from '@shared/api'
-import type { AgentEvent, ApprovalRequest } from '@shared/types'
+import type { AgentEvent } from '@shared/types'
 
 /**
  * 事件订阅封装：给 ipcRenderer.on 套一层，
@@ -49,20 +49,18 @@ const api: CoastApi = {
     save: (patch) => ipcRenderer.invoke(IPC.settingsSave, patch)
   },
 
-  /* ===== 密钥 ===== */
-  secrets: {
-    set: (providerId, apiKey) => ipcRenderer.invoke(IPC.secretSet, providerId, apiKey),
-    state: () => ipcRenderer.invoke(IPC.secretState)
-  },
-
   /* ===== 供应商 ===== */
   providers: {
     list: () => ipcRenderer.invoke(IPC.providersList)
   },
 
-  /* ===== 企业网关 ===== */
-  gateway: {
-    login: (payload) => ipcRenderer.invoke(IPC.gatewayLogin, payload)
+  /* ===== 统一认证：JWT 不暴露给渲染进程 ===== */
+  auth: {
+    login: (payload) => ipcRenderer.invoke(IPC.authLogin, payload),
+    session: () => ipcRenderer.invoke(IPC.authSession),
+    logout: () => ipcRenderer.invoke(IPC.authLogout),
+    onUnauthorized: (listener) =>
+      subscribe<{ reason?: string; message?: string }>(IPC.authUnauthorized, listener)
   },
 
   /* ===== 工作区 ===== */
@@ -92,20 +90,13 @@ const api: CoastApi = {
     onEvent: (listener) => subscribe<AgentEvent>(IPC.chatEvent, listener)
   },
 
-  /* ===== 审批 ===== */
-  approval: {
-    respond: (id, approved) => ipcRenderer.invoke(IPC.approvalRespond, id, approved),
-    // 主进程推来的工具审批请求
-    onRequest: (listener) => subscribe<ApprovalRequest>(IPC.approvalRequest, listener)
-  },
-
   /* ===== MCP ===== */
   mcp: {
     status: () => ipcRenderer.invoke(IPC.mcpStatus),
     reload: () => ipcRenderer.invoke(IPC.mcpReload)
   },
 
-  /* ===== 本地知识库（RAG） ===== */
+  /* ===== 企业知识库（服务端 RAG） ===== */
   rag: {
     list: () => ipcRenderer.invoke(IPC.ragList),
     import: () => ipcRenderer.invoke(IPC.ragImport),

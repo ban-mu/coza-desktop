@@ -1,5 +1,4 @@
 export type ThinkingLevel = 'off' | 'low' | 'medium' | 'high'
-export type AgentKernel = 'builtin' | 'claude-code-cli'
 export type MessageStatus = 'streaming' | 'done' | 'error' | 'aborted'
 
 export interface ToolCallRequest {
@@ -45,18 +44,28 @@ export interface SessionMeta {
   messageCount: number
 }
 
+export interface GatewayUser {
+  id?: number
+  username: string
+  displayName: string
+  role: string
+  tokenQuota: number
+  tokensUsed: number
+}
+
+/** 渲染层只拿用户与到期时间，永远不拿网关 JWT */
+export interface AuthSession {
+  user: GatewayUser
+  expiresAt: number | null
+}
+
 export interface ProviderInfo {
   id: string
   label: string
-  protocol: 'anthropic' | 'openai' | 'mock'
+  protocol: 'openai'
   models: string[]
   needsKey: boolean
   baseURL: string
-}
-
-export interface ProviderOverride {
-  baseURL: string
-  models: string[]
 }
 
 export interface AppSettings {
@@ -64,31 +73,8 @@ export interface AppSettings {
   model: string
   thinking: ThinkingLevel
   workspaceRoot: string | null
-  autoDecision: boolean
-  agentKernel: AgentKernel
-  claudeCliPath: string
-  maxSteps: number
-  /** Plan 模式：修改类工具执行前必须先提交计划并等待用户确认 */
-  planMode: boolean
   /** 单轮 Agent 全局超时（毫秒），超时强制中断 */
   runTimeoutMs: number
-  /** 是否启用本地知识库 RAG 召回 */
-  ragEnabled: boolean
-  /** RAG 召回片段数 */
-  ragTopK: number
-  /** 向量模型（千问 DashScope 兼容接口） */
-  embeddingModel: string
-  providers: Record<string, ProviderOverride>
-}
-
-export interface ApprovalRequest {
-  id: string
-  runId: string
-  tool: string
-  title: string
-  detail: string
-  cwd?: string
-  risk: 'low' | 'medium' | 'high'
 }
 
 export type AgentEvent =

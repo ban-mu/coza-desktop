@@ -1,7 +1,7 @@
 import type {
   AgentEvent,
   AppSettings,
-  ApprovalRequest,
+  AuthSession,
   FileNode,
   McpStatus,
   ProviderInfo,
@@ -65,41 +65,22 @@ export interface CoastApi {
     save(patch: Partial<AppSettings>): Promise<AppSettings>
   }
 
-  /**
-   * API Key 管理。
-   * Key 用 Electron safeStorage 加密，渲染进程拿不到明文，
-   * state 只返回"是否已配置"的布尔值。
-   */
-  secrets: {
-    set(providerId: string, apiKey: string): Promise<boolean>
-    state(): Promise<Record<string, boolean>>
-  }
-
-  /** 模型供应商目录（含每个供应商支持的模型列表、是否需要 Key） */
+  /** 模型供应商目录：仅包含企业网关及其公开模型 */
   providers: {
     list(): Promise<ProviderInfo[]>
   }
 
   /**
-   * 企业网关 / AI 服务登录。
-   * Token 由主进程直接写入 safeStorage，渲染层只拿到用户信息（文档一 M3：Token 隔离）。
+   * 统一企业网关认证。JWT 只保存在主进程 safeStorage，
+   * 渲染层只能得到用户资料与到期时间，不能读取令牌或配置厂商 Key。
    */
-  gateway: {
-    login(payload: {
-      /** 登录成功后 Token 归属的供应商，如 coast / gateway */
-      providerId: string
-      baseURL: string
-      username: string
-      password: string
-    }): Promise<{
-      user: {
-        username: string
-        displayName: string
-        role: string
-        tokenQuota: number
-        tokensUsed: number
-      }
-    }>
+  auth: {
+    login(payload: { username: string; password: string }): Promise<AuthSession>
+    session(): Promise<AuthSession | null>
+    logout(): Promise<void>
+    onUnauthorized(
+      listener: (payload: { reason?: string; message?: string }) => void
+    ): () => void
   }
 
   /** 工作区（主进程弹系统目录选择框，渲染进程无法直接访问文件系统） */
@@ -138,27 +119,16 @@ export interface CoastApi {
     onEvent(listener: (event: AgentEvent) => void): () => void
   }
 
-  /**
-   * 工具审批。
-   * 主进程在执行危险工具（写文件/执行命令）前，通过 onRequest 推送审批请求，
-   * 渲染进程弹窗后用 respond 回传结果，主进程再继续或中止。
-   */
-  approval: {
-    respond(id: string, approved: boolean): Promise<void>
-    /** 订阅审批请求，返回取消订阅函数 */
-    onRequest(listener: (request: ApprovalRequest) => void): () => void
-  }
-
   /** MCP 服务状态与重载 */
   mcp: {
     status(): Promise<McpStatus[]>
     reload(): Promise<McpStatus[]>
   }
 
-  /** 本地知识库（轻量 RAG：文本切分 + 千问 Embedding + 本地向量检索） */
+  /** 企业知识库：切分、向量化、召回均在 coza-server，客户端只负责上传与展示 */
   rag: {
     list(): Promise<RagDocMeta[]>
-    /** 弹系统文件选择框，导入文本类文档并向量化 */
+    /** 弹系统文件选择框，上传文档到服务端并等待入库完成 */
     import(): Promise<{ ok: boolean; message: string; docs: RagDocMeta[] }>
     remove(id: string): Promise<RagDocMeta[]>
     clear(): Promise<RagDocMeta[]>

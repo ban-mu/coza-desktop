@@ -12,21 +12,20 @@ import {
 import { join } from 'node:path'
 import type { AppSettings, Session, SessionMeta } from '@shared/types'
 
+const GATEWAY_MODELS = [
+  'agent-chat',
+  'qwen-flash',
+  'qwen-plus',
+  'deepseek-flash',
+  'deepseek-reasoner'
+]
+
 export const DEFAULT_SETTINGS: AppSettings = {
-  providerId: 'auto',
-  model: 'auto',
+  providerId: 'gateway',
+  model: 'agent-chat',
   thinking: 'off',
   workspaceRoot: null,
-  autoDecision: true,
-  agentKernel: 'builtin',
-  claudeCliPath: 'claude',
-  maxSteps: 8,
-  planMode: false,
-  runTimeoutMs: 300000,
-  ragEnabled: true,
-  ragTopK: 5,
-  embeddingModel: 'text-embedding-v3',
-  providers: {}
+  runTimeoutMs: 300000
 }
 
 export function dataDir(): string {
@@ -58,21 +57,26 @@ function readJson<T>(file: string, fallback: T): T {
 
 const settingsFile = (): string => join(dataDir(), 'settings.json')
 
+/** 历史设置也只能收敛到企业网关，不能恢复厂商直连或本地 Agent 配置 */
+function normalizeSettings(settings: AppSettings): AppSettings {
+  return {
+    ...settings,
+    providerId: 'gateway',
+    model: GATEWAY_MODELS.includes(settings.model) ? settings.model : 'agent-chat'
+  }
+}
+
 export function getSettings(): AppSettings {
   const stored = readJson<Partial<AppSettings>>(settingsFile(), {})
-  return { ...DEFAULT_SETTINGS, ...stored, providers: { ...stored.providers } }
+  return normalizeSettings({ ...DEFAULT_SETTINGS, ...stored })
 }
 
 export function saveSettings(patch: Partial<AppSettings>): AppSettings {
-  const next: AppSettings = { ...getSettings(), ...patch }
-  const maxSteps = Number(next.maxSteps)
-  next.maxSteps = Number.isFinite(maxSteps) ? Math.min(Math.max(maxSteps, 1), 20) : DEFAULT_SETTINGS.maxSteps
+  const next = normalizeSettings({ ...getSettings(), ...patch })
   const timeout = Number(next.runTimeoutMs)
   next.runTimeoutMs = Number.isFinite(timeout)
     ? Math.min(Math.max(Math.round(timeout), 30000), 1800000)
     : DEFAULT_SETTINGS.runTimeoutMs
-  const topK = Number(next.ragTopK)
-  next.ragTopK = Number.isFinite(topK) ? Math.min(Math.max(Math.trunc(topK), 1), 10) : DEFAULT_SETTINGS.ragTopK
   writeJsonAtomic(settingsFile(), next)
   return next
 }

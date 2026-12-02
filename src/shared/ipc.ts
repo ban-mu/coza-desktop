@@ -27,13 +27,12 @@ export const IPC = {
   settingsGet: 'settings:get',              // 读取 settings.json
   settingsSave: 'settings:save',           // 合并写入 settings.json
 
-  /* ===== 密钥（API Key） ===== */
-  secretSet: 'secret:set',                  // 用 safeStorage 加密存储 API Key
-  secretState: 'secret:state',              // 查询每个供应商是否已配 Key（不返回 Key 本身）
-
   /* ===== 模型供应商 ===== */
-  providersList: 'providers:list',          // 列出可用供应商及其模型
-  gatewayLogin: 'gateway:login',            // 企业网关账号密码登录，换回 Token
+  providersList: 'providers:list',          // 只列出企业网关及公开模型
+  authLogin: 'auth:login',                  // 固定企业网关账号密码登录
+  authSession: 'auth:session',              // 恢复并校验安全存储中的会话
+  authLogout: 'auth:logout',                // 主动退出并清除网关 JWT
+  authUnauthorized: 'auth:unauthorized',    // 【事件推送】JWT 到期或请求返回 401
 
   /* ===== 工作区 ===== */
   workspacePick: 'workspace:pick',          // 弹出系统目录选择框
@@ -53,18 +52,14 @@ export const IPC = {
   chatStash: 'chat:stash',                  // 长文本转存为本地临时附件，只回传路径
   chatEvent: 'chat:event',                  // 【事件推送】流式输出、工具调用、运行状态
 
-  /* ===== 工具审批 ===== */
-  approvalRequest: 'approval:request',      // 【事件推送】主进程请求用户审批工具调用
-  approvalRespond: 'approval:respond',      // 用户回传审批结果（允许/拒绝）
-
   /* ===== MCP 服务 ===== */
   mcpStatus: 'mcp:status',                  // MCP 服务运行状态
   mcpReload: 'mcp:reload',                  // 重新加载 mcp.json 并重启所有 MCP Server
   mcpCall: 'mcp:call',                      // 直接调用 MCP 工具（预留，当前由 Agent 内部调用）
 
-  /* ===== 本地知识库（RAG） ===== */
-  ragList: 'rag:list',                      // 知识库文档列表
-  ragImport: 'rag:import',                  // 选择本地文档，切分 + 向量化入库
+  /* ===== 企业知识库（服务端 RAG） ===== */
+  ragList: 'rag:list',                      // 知识库文档列表（coza-server）
+  ragImport: 'rag:import',                  // 选择本地文档并上传到 coza-server 入库
   ragRemove: 'rag:remove',                  // 删除单个文档
   ragClear: 'rag:clear',                    // 清空知识库
 
@@ -73,5 +68,3 @@ export const IPC = {
   memorySave: 'memory:save'                 // 保存长期记忆文本
 } as const
 
-/** 默认模型 ID（本地 Mock 供应商使用） */
-export const DEFAULT_MODEL_ID = 'mock-coast-1'

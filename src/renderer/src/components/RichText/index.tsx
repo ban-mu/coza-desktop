@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import styles from './ChatView.module.less'
+import styles from '../ChatView/index.module.less'
 
 function renderInline(text: string, keyPrefix: string): ReactNode[] {
   const nodes: ReactNode[] = []

@@ -102,6 +102,15 @@
   }
 }
 
+.gateway {
+  cursor: default;
+
+  &:hover {
+    background: @bg-muted;
+    color: @text-secondary;
+  }
+}
+
 .sendBtn {
   width: 32px;
   height: 32px;
@@ -218,12 +227,4 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.tag {
-  font-size: 10.5px;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: @bg-muted;
-  color: @text-tertiary;
 }

@@ -23,23 +23,26 @@ function writeSecrets(map: SecretMap): void {
   writeFileSync(secretsFile(), JSON.stringify(map), 'utf-8')
 }
 
-export function setApiKey(providerId: string, apiKey: string): void {
+const GATEWAY_TOKEN_KEY = 'gateway'
+
+/** 桌面端只写网关 JWT；不再提供通用的厂商 API Key 写入入口 */
+export function setGatewayToken(token: string): void {
   const map = readSecrets()
-  if (!apiKey.trim()) {
-    delete map[providerId]
+  if (!token.trim()) {
+    delete map[GATEWAY_TOKEN_KEY]
     writeSecrets(map)
     return
   }
   if (safeStorage.isEncryptionAvailable()) {
-    map[providerId] = `enc:${safeStorage.encryptString(apiKey.trim()).toString('base64')}`
+    map[GATEWAY_TOKEN_KEY] = `enc:${safeStorage.encryptString(token.trim()).toString('base64')}`
   } else {
-    map[providerId] = `raw:${Buffer.from(apiKey.trim(), 'utf-8').toString('base64')}`
+    map[GATEWAY_TOKEN_KEY] = `raw:${Buffer.from(token.trim(), 'utf-8').toString('base64')}`
   }
   writeSecrets(map)
 }
 
-export function getApiKey(providerId: string): string {
-  const value = readSecrets()[providerId]
+export function getGatewayToken(): string {
+  const value = readSecrets()[GATEWAY_TOKEN_KEY]
   if (!value) return ''
   try {
     if (value.startsWith('enc:')) {
@@ -54,6 +57,6 @@ export function getApiKey(providerId: string): string {
   return ''
 }
 
-export function hasApiKey(providerId: string): boolean {
-  return getApiKey(providerId).length > 0
+export function clearGatewayToken(): void {
+  setGatewayToken('')
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FileNode } from '@shared/types'
-import { Icon } from './Icon'
-import styles from './FileTree.module.less'
+import { Icon } from '../Icon'
+import styles from './index.module.less'
 
 function TreeNode({ node, depth }: { node: FileNode; depth: number }) {
   const [open, setOpen] = useState(false)

@@ -1,7 +1,7 @@
-import { Composer } from './Composer'
-import { Icon } from './Icon'
-import { useAppStore } from '../store/appStore'
-import styles from './Home.module.less'
+import { Composer } from '../Composer'
+import { Icon } from '../Icon'
+import { useAppStore } from '../../store/appStore'
+import styles from './index.module.less'
 
 const SUGGESTIONS = [
   {

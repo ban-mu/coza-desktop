@@ -5,7 +5,7 @@ import { Icon } from './components/Icon'
 import { Sidebar } from './components/Sidebar'
 import { TitleBar } from './components/TitleBar'
 import { SettingsPanel } from './components/SettingsPanel'
-import { ApprovalDialog } from './components/ApprovalDialog'
+import { LoginPage } from './components/LoginPage'
 import { useAppStore } from './store/appStore'
 import styles from './App.module.less'
 
@@ -13,27 +13,45 @@ export default function App() {
   const [mode, setMode] = useState<'general' | 'dev'>('general')
 
   const ready = useAppStore((state) => state.ready)
+  const authStatus = useAppStore((state) => state.authStatus)
   const bootstrap = useAppStore((state) => state.bootstrap)
+  const handleUnauthorized = useAppStore((state) => state.handleUnauthorized)
   const handleEvent = useAppStore((state) => state.handleEvent)
   const activeSession = useAppStore((state) => state.activeSession)
   const running = useAppStore((state) => state.running)
-  const approval = useAppStore((state) => state.approval)
   const settingsOpen = useAppStore((state) => state.settingsOpen)
   const notice = useAppStore((state) => state.notice)
   const clearNotice = useAppStore((state) => state.clearNotice)
   const pickWorkspace = useAppStore((state) => state.pickWorkspace)
 
   useEffect(() => {
-    const offChat = window.coast.chat.onEvent(handleEvent)
-    const offApproval = window.coast.approval.onRequest((request) => {
-      useAppStore.setState({ approval: request })
-    })
+    const offUnauthorized = window.coast.auth.onUnauthorized(handleUnauthorized)
     void bootstrap()
-    return () => {
-      offChat()
-      offApproval()
-    }
-  }, [bootstrap, handleEvent])
+    return offUnauthorized
+  }, [bootstrap, handleUnauthorized])
+
+  useEffect(() => {
+    if (authStatus !== 'authenticated') return
+    return window.coast.chat.onEvent(handleEvent)
+  }, [authStatus, handleEvent])
+
+  if (authStatus === 'checking') {
+    return (
+      <div className={styles.shell}>
+        <TitleBar simplified />
+        <div className={styles.loading}>正在检查登录状态…</div>
+      </div>
+    )
+  }
+
+  if (authStatus === 'unauthenticated') {
+    return (
+      <div className={styles.shell}>
+        <TitleBar simplified />
+        <LoginPage />
+      </div>
+    )
+  }
 
   const workspaceRoot = activeSession?.workspaceRoot ?? null
   const workspaceName = workspaceRoot
@@ -82,7 +100,6 @@ export default function App() {
       </div>
 
       {settingsOpen && <SettingsPanel />}
-      {approval && <ApprovalDialog request={approval} />}
 
       {notice && (
         <div className={`${styles.toast} ${notice.type === 'error' ? styles.error : ''}`}>

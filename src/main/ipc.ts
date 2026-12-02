@@ -4,8 +4,8 @@
  * 职责（两层）：
  *   1. 协议层：用 ipcMain.handle 注册所有渲染进程可调用的接口，
  *      和 preload / shared/ipc.ts 三方对齐。
- *   2. 编排层：chat:send 触发后，负责供应商解析、工具组装、Agent 循环执行、
- *      流式事件推送、审批桥接、运行中断。
+ *   2. 编排层：chat:send 触发后，负责供应商解析、流式事件推送、运行中断。
+ *      Agent 循环、工具调用与知识库检索统一由 coza-server 完成（agent/remote.ts）。
  *
  * 约定：
  *   - 请求-响应类走 ipcMain.handle，事件推送类走 broadcast(IPC.xxx)。
@@ -20,7 +20,7 @@ import { IPC } from '@shared/ipc'
 import type {
   AgentEvent,
   AppSettings,
-  ApprovalRequest,
+  AuthSession,
   FileNode,
   McpStatus,
   RagDocMeta,
@@ -42,16 +42,30 @@ import {
   saveSession,
   saveSettings
 } from './store'
-import { getApiKey, hasApiKey, setApiKey } from './secrets'
-import { providerCatalog, createProvider, findProviderInfo, routeModel } from './providers'
-import { ApprovalBroker } from './agent/approval'
-import { BUILTIN_TOOLS, IGNORED_DIRS, type AgentTool } from './agent/tools'
-import { runAgentTurn } from './agent/loop'
+import { clearGatewayToken, getGatewayToken, setGatewayToken } from './secrets'
+import { providerCatalog, createProvider, findProviderInfo } from './providers'
+import { runRemoteAgentTurn } from './agent/remote'
 import { dropSummary } from './agent/context'
-import { runClaudeCliTurn } from './agent/claudeCli'
 import { mcpManager } from './mcp/manager'
-import { clearDocs, listDocs, removeDoc } from './rag/store'
-import { importDocuments, retrieveContext } from './rag/service'
+import { clearRagDocs, listRagDocs, removeRagDoc, uploadRagFiles } from './knowledge'
+
+/** 文件树与目录遍历时跳过的目录（标识符保留，供工作区展示使用） */
+const IGNORED_DIRS = new Set([
+  'node_modules',
+  '.git',
+  '.hg',
+  '.svn',
+  'dist',
+  'out',
+  'build',
+  'release',
+  '.next',
+  '.turbo',
+  'coverage',
+  '__pycache__',
+  '.venv',
+  'venv'
+])
 
 /** 当前正在运行的 Agent 任务（单会话单任务，新任务会中断旧任务） */
 let activeRun: { runId: string; controller: AbortController } | null = null
@@ -64,81 +78,67 @@ function broadcast(channel: string, payload: unknown): void {
   }
 }
 
-/**
- * 审批桥：主进程需要用户决策时，broadcast 审批请求并挂起等待，
- * 渲染层调 approval:respond 后 resolve。带超时兜底。
- */
-const approvalBroker = new ApprovalBroker((request: ApprovalRequest) =>
-  broadcast(IPC.approvalRequest, request)
-)
+const GATEWAY_ORIGIN = 'http://127.0.0.1:8787'
+let authExpiryTimer: ReturnType<typeof setTimeout> | null = null
 
-/**
- * 把 MCP 管理器里的所有工具包装成 Agent 可用的工具。
- * 工具名格式：mcp__<server>__<tool>，强制走审批。
- */
-function mcpAgentTools(): AgentTool[] {
-  return mcpManager.allTools().map((info) => {
-    const name = `mcp__${info.server}__${info.name}`
-    return {
-      risk: 'medium',
-      requiresApproval: true,
-      spec: {
-        name,
-        description: `[MCP/${info.server}] ${info.description || info.name}`,
-        inputSchema: mcpManager.toolSchema(info.server, info.name)
-      },
-      run: async (args, ctx) => {
-        // MCP 工具调用前必须经用户审批
-        const approved = await ctx.requestApproval({
-          tool: name,
-          title: `调用 MCP 工具 ${info.server}/${info.name}`,
-          detail: JSON.stringify(args ?? {}, null, 2),
-          risk: 'medium',
-          cwd: ctx.workspaceRoot ?? undefined
-        })
-        if (!approved) return '用户拒绝了本次 MCP 工具调用。'
-        return mcpManager.callTool(info.server, info.name, args ?? {})
-      }
-    }
-  })
+/** 清理本地会话并按需通知渲染层；网络故障不能调用这里 */
+function clearAuthSession(message?: string, notify = true): void {
+  const hadToken = Boolean(getGatewayToken())
+  clearGatewayToken()
+  if (authExpiryTimer) clearTimeout(authExpiryTimer)
+  authExpiryTimer = null
+  if (activeRun) {
+    activeRun.controller.abort()
+    activeRun = null
+  }
+  if (notify && hadToken && message) {
+    broadcast(IPC.authUnauthorized, { reason: 'expired', message })
+  }
 }
 
-/**
- * 解析本次对话用哪个供应商/模型/Key。
- * - providerId === 'auto'：走 routeModel 按任务文本自动选。
- * - 手动指定：直接用 settings 里的 providerId，没配 Key 时抛错让渲染层提示。
- */
-function resolveProvider(settings: AppSettings, text: string) {
-  if (settings.providerId === 'auto') {
-    const decision = routeModel(settings, text, hasApiKey)
-    const info = findProviderInfo(settings, decision.providerId)
-    if (!info) throw new Error(`未找到供应商 ${decision.providerId}`)
-    return {
-      info,
-      model: decision.model,
-      apiKey: getApiKey(info.id),
-      reason: decision.reason
-    }
+function scheduleAuthExpiry(expiresAt: number | null): void {
+  if (authExpiryTimer) clearTimeout(authExpiryTimer)
+  authExpiryTimer = null
+  if (!expiresAt) return
+  const delay = expiresAt - Date.now()
+  if (delay <= 0) {
+    clearAuthSession('登录已过期，请重新登录')
+    return
   }
+  authExpiryTimer = setTimeout(
+    () => clearAuthSession('登录已过期，请重新登录'),
+    Math.min(delay, 2_000_000_000)
+  )
+}
 
-  const info = findProviderInfo(settings, settings.providerId)
-  if (!info) throw new Error(`未找到供应商 ${settings.providerId}`)
-  const apiKey = getApiKey(info.id)
-  if (info.needsKey && !apiKey) {
-    throw new Error(`请先在设置中填写「${info.label}」的 API Key，或切换到本地 Mock 供应商。`)
+async function gatewayError(res: Response, fallback: string): Promise<string> {
+  try {
+    const body = (await res.json()) as { detail?: string; error?: { message?: string } }
+    return body.detail || body.error?.message || `${fallback}：HTTP ${res.status}`
+  } catch {
+    return `${fallback}：HTTP ${res.status}`
   }
+}
+
+// ======================= 本地 Agent 内核（已移除） =======================
+// 本地 ReAct 循环、内置工具与审批桥均已删除；Agent 循环与工具调用统一由 coza-server 完成。
+
+/** 所有对话固定使用企业网关；厂商 Key 由网关加密池映射，桌面端只持 JWT */
+function resolveProvider(settings: AppSettings) {
+  const info = findProviderInfo(settings, 'gateway')
+  if (!info) throw new Error('企业网关模型目录不可用')
+  const apiKey = getGatewayToken()
+  if (!apiKey) throw new Error('登录已失效，请重新登录')
   const model =
     settings.model && settings.model !== 'auto' && info.models.includes(settings.model)
       ? settings.model
-      : info.models[0]
-  return { info, model, apiKey, reason: '手动指定模型' }
+      : 'agent-chat'
+  return { info, model, apiKey, reason: '统一企业网关' }
 }
 
 /**
- * 执行一次完整的 Agent 回合。
- * 两条分支：
- *   - agentKernel === 'claude-code-cli'：调用本地 Claude Code CLI 子进程。
- *   - 否则：内置 ReAct 循环（支持工具调用 + 审批 + MCP）。
+ * 执行一次完整的远端 Agent 回合：单次流式请求 coza-server，
+ * 由服务端跑 ReAct 循环与工具调用；客户端本地 ReAct 内核注释保留在下方。
  * 所有增量通过 emit（即 broadcast chat:event）推给渲染层。
  */
 /** 读取长文本附件；路径必须位于 userData/data/tmp/attachments 下 */
@@ -178,32 +178,8 @@ async function executeRun(
       session.workspaceRoot = settings.workspaceRoot
     }
 
-    // 分支一：Claude Code CLI 内核
-    if (settings.agentKernel === 'claude-code-cli') {
-      emit({
-        type: 'run:start',
-        runId,
-        sessionId: session.id,
-        providerId: 'claude-code-cli',
-        model: settings.claudeCliPath || 'claude'
-      })
-      await runClaudeCliTurn(
-        {
-          runId,
-          session,
-          cliPath: settings.claudeCliPath,
-          workspaceRoot: session.workspaceRoot,
-          emit,
-          save,
-          abort: controller
-        },
-        text
-      )
-      return
-    }
-
-    // 分支二：内置 ReAct 循环
-    const resolved = resolveProvider(settings, text)
+    // 模型请求发往 coza-server，多步工具调用在服务端闭环
+    const resolved = resolveProvider(settings)
     const provider = createProvider(resolved.info)
     emit({
       type: 'run:start',
@@ -213,17 +189,9 @@ async function executeRun(
       model: resolved.model
     })
 
-    // 轻量 RAG：检索失败（未配 Key / 网络异常）不阻断对话，静默降级
-    let ragContext = ''
-    if (settings.ragEnabled) {
-      try {
-        ragContext = await retrieveContext(text)
-      } catch {
-        ragContext = ''
-      }
-    }
-
-    await runAgentTurn(
+    // 远端 Agent：只发一次流式请求，服务端完成「思考 → 调工具 → 再思考」的全部循环；
+    // 知识库检索也在服务端由 search_knowledge_base 工具完成。
+    await runRemoteAgentTurn(
       {
         runId,
         session,
@@ -232,13 +200,11 @@ async function executeRun(
         providerId: resolved.info.id,
         model: resolved.model,
         apiKey: resolved.apiKey,
-        tools: [...BUILTIN_TOOLS, ...mcpAgentTools()], // 内置工具 + MCP 工具
         memory: getMemory(),
-        ragContext,
         emit,
         save,
         abort: controller,
-        requestApproval: (input) => approvalBroker.request(runId, input)
+        onUnauthorized: () => clearAuthSession('登录已过期，请重新登录')
       },
       text,
       readAttachment(attachmentPath)
@@ -298,56 +264,61 @@ export function registerIpc(): void {
   ipcMain.handle(IPC.settingsGet, () => getSettings())
   ipcMain.handle(IPC.settingsSave, (_event, patch: Partial<AppSettings>) => saveSettings(patch))
 
-  /* ===== 密钥 ===== */
-  ipcMain.handle(IPC.secretSet, (_event, providerId: string, apiKey: string) => {
-    setApiKey(providerId, apiKey)
-    return true
-  })
-  ipcMain.handle(IPC.secretState, () => {
-    const state: Record<string, boolean> = {}
-    for (const info of providerCatalog(getSettings())) {
-      // 只返回是否已配置，不返回 Key 明文
-      state[info.id] = info.needsKey ? hasApiKey(info.id) : true
-    }
-    return state
-  })
-
-  /* ===== 供应商 ===== */
+  /* ===== 企业网关：只暴露公开模型，不暴露厂商密钥 ===== */
   ipcMain.handle(IPC.providersList, () => providerCatalog(getSettings()))
 
-  /* ===== 企业网关 / AI 服务登录 ===== */
   ipcMain.handle(
-    IPC.gatewayLogin,
-    async (
-      _event,
-      payload: { providerId?: string; baseURL: string; username: string; password: string }
-    ) => {
-      const origin = new URL(payload.baseURL).origin
-      const res = await fetch(`${origin}/api/auth/login`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ username: payload.username, password: payload.password })
-      })
-      const text = await res.text()
-      if (!res.ok) {
-        let message = `登录失败：HTTP ${res.status}`
-        try {
-          const body = JSON.parse(text) as { detail?: string; error?: { message?: string } }
-          message = body.detail || body.error?.message || message
-        } catch {
-          /* 保持默认文案 */
-        }
-        throw new Error(message)
+    IPC.authLogin,
+    async (_event, payload: { username: string; password: string }): Promise<AuthSession> => {
+      let res: Response
+      try {
+        res = await fetch(`${GATEWAY_ORIGIN}/api/auth/login`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ username: payload.username, password: payload.password })
+        })
+      } catch {
+        throw new Error('无法连接企业网关，请确认 coza-gateway 已启动后重试')
       }
-      const data = JSON.parse(text) as {
-        token: string
-        user: { username: string; displayName: string; role: string; tokenQuota: number; tokensUsed: number }
+      if (!res.ok) throw new Error(await gatewayError(res, '登录失败'))
+      const data = (await res.json()) as {
+        token?: string
+        user: AuthSession['user']
+        expiresAt: number | null
       }
-      // JWT 只落在主进程（safeStorage 加密），渲染层只能拿到用户信息
-      setApiKey(payload.providerId || 'gateway', data.token)
-      return { user: data.user }
+      if (!data.token || !data.user) throw new Error('网关登录响应不完整，请稍后重试')
+      // JWT 只保存在主进程 safeStorage，绝不在 IPC 返回值中交给渲染层
+      setGatewayToken(data.token)
+      scheduleAuthExpiry(data.expiresAt)
+      return { user: data.user, expiresAt: data.expiresAt }
     }
   )
+
+  ipcMain.handle(IPC.authSession, async (): Promise<AuthSession | null> => {
+    const token = getGatewayToken()
+    if (!token) return null
+    let res: Response
+    try {
+      res = await fetch(`${GATEWAY_ORIGIN}/api/auth/me`, {
+        headers: { authorization: `Bearer ${token}` }
+      })
+    } catch {
+      // 网络故障不代表登录失效：保留本地 Token，允许稍后重试恢复
+      throw new Error('暂时无法连接企业网关，请检查服务后重试')
+    }
+    if (res.status === 401) {
+      clearAuthSession('登录已过期，请重新登录')
+      return null
+    }
+    if (!res.ok) throw new Error(await gatewayError(res, '登录状态校验失败'))
+    const data = (await res.json()) as AuthSession
+    scheduleAuthExpiry(data.expiresAt)
+    return { user: data.user, expiresAt: data.expiresAt }
+  })
+
+  ipcMain.handle(IPC.authLogout, () => {
+    clearAuthSession(undefined, false)
+  })
 
   /* ===== 工作区 ===== */
   ipcMain.handle(IPC.workspacePick, async (event) => {
@@ -401,7 +372,6 @@ export function registerIpc(): void {
     // 删除时若有正在运行的任务，先中断它
     if (activeRun) {
       activeRun.controller.abort()
-      approvalBroker.cancelRun(activeRun.runId)
       activeRun = null
     }
     deleteSession(id)
@@ -419,7 +389,6 @@ export function registerIpc(): void {
     // 单会话单任务：新任务到来时先中断旧任务
     if (activeRun) {
       activeRun.controller.abort()
-      approvalBroker.cancelRun(activeRun.runId)
     }
 
     const runId = randomUUID()
@@ -437,7 +406,6 @@ export function registerIpc(): void {
   ipcMain.handle(IPC.chatAbort, () => {
     if (!activeRun) return false
     activeRun.controller.abort()
-    approvalBroker.cancelRun(activeRun.runId)
     activeRun = null
     return true
   })
@@ -450,17 +418,12 @@ export function registerIpc(): void {
     return { path: file, chars: text.length }
   })
 
-  /* ===== 审批：用户回传结果 ===== */
-  ipcMain.handle(IPC.approvalRespond, (_event, id: string, approved: boolean) => {
-    approvalBroker.respond(id, approved)
-  })
-
   /* ===== MCP ===== */
   ipcMain.handle(IPC.mcpStatus, (): McpStatus[] => mcpManager.getStatuses())
   ipcMain.handle(IPC.mcpReload, (): Promise<McpStatus[]> => mcpManager.reload())
 
-  /* ===== 本地知识库（RAG） ===== */
-  ipcMain.handle(IPC.ragList, (): RagDocMeta[] => listDocs())
+  /* ===== 企业知识库（服务端 RAG） ===== */
+  ipcMain.handle(IPC.ragList, (): Promise<RagDocMeta[]> => listRagDocs())
   ipcMain.handle(IPC.ragImport, async (event) => {
     const win = BrowserWindow.fromWebContents(event.sender)
     const options = {
@@ -468,8 +431,8 @@ export function registerIpc(): void {
       properties: ['openFile', 'multiSelections'] as Array<'openFile' | 'multiSelections'>,
       filters: [
         {
-          name: '文本类文档',
-          extensions: ['md', 'markdown', 'txt', 'json', 'log', 'csv', 'ts', 'tsx', 'js', 'py', 'java', 'go', 'sql']
+          name: '文档（PDF 与文本）',
+          extensions: ['md', 'markdown', 'txt', 'json', 'log', 'csv', 'ts', 'tsx', 'js', 'py', 'java', 'go', 'sql', 'pdf']
         }
       ]
     }
@@ -477,21 +440,21 @@ export function registerIpc(): void {
       ? await dialog.showOpenDialog(win, options)
       : await dialog.showOpenDialog(options)
     if (result.canceled || !result.filePaths.length) {
-      return { ok: false, message: '已取消', docs: listDocs() }
+      return { ok: false, message: '已取消', docs: await listRagDocs() }
     }
     try {
-      const added = await importDocuments(result.filePaths)
-      return { ok: true, message: `已导入 ${added.length} 个文档`, docs: listDocs() }
+      const { added, docs } = await uploadRagFiles(result.filePaths)
+      return { ok: true, message: `已上传 ${added.length} 个文档`, docs }
     } catch (error) {
       return {
         ok: false,
         message: error instanceof Error ? error.message : String(error),
-        docs: listDocs()
+        docs: await listRagDocs().catch(() => [])
       }
     }
   })
-  ipcMain.handle(IPC.ragRemove, (_event, id: string) => removeDoc(id))
-  ipcMain.handle(IPC.ragClear, () => clearDocs())
+  ipcMain.handle(IPC.ragRemove, (_event, id: string) => removeRagDoc(id))
+  ipcMain.handle(IPC.ragClear, () => clearRagDocs())
 
   /* ===== 长期记忆 ===== */
   ipcMain.handle(IPC.memoryGet, () => getMemory())
